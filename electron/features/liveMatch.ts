@@ -52,7 +52,11 @@ export function simulateGoal(win: BrowserWindow) {
   const awayTeam = "Norway";
   const homeScore = 2;
   const awayScore = 1;
-  const minute = 93;
+  // Varies each click (85-94') so repeated Simulate Goal clicks never
+  // produce byte-identical bubble text — the renderer treats a dismissed
+  // bubble's exact data as "already seen", so fixed data would look
+  // permanently dismissed after the first click.
+  const minute = 85 + Math.floor(Math.random() * 10);
 
   if (!win.isDestroyed()) {
     win.webContents.send("match-update", {
@@ -62,6 +66,19 @@ export function simulateGoal(win: BrowserWindow) {
   }
 
   announceGoal(win, -1, homeTeam, homeTeam, awayTeam, homeScore, awayScore, minute);
+
+  // Unlike a real match — which the poller keeps re-evaluating and clears
+  // automatically once it ends — this fake bubble has no ongoing process
+  // watching it, so it would otherwise persist in renderer state forever,
+  // reappearing every time an unrelated file-event animation finishes and
+  // the bubble component remounts. Clear it after the same window a real
+  // bubble would naturally stay visible for (see BUBBLE_DISPLAY_MS in
+  // LiveMatchBubble.tsx — keep these in sync if you change one).
+  setTimeout(() => {
+    if (!win.isDestroyed()) {
+      win.webContents.send("match-update", null);
+    }
+  }, 45_000);
 }
 
 /**

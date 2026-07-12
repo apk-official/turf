@@ -22,6 +22,23 @@ export default function Pet({ event, onAnimationEnd }: PetProps) {
   const liveMatch = useLiveMatch();
   const matchAudioRef = useRef<HTMLAudioElement | null>(null);
   const commentaryMutedRef = useRef(settings.commentaryMuted);
+  // Which bubble content has already been dismissed (× or its own timer) —
+  // so an unrelated remount (a file-event animation starting/finishing)
+  // can't resurrect a bubble the user already closed. A genuinely new
+  // update (different competitionName/scoreLine) always shows normally.
+  const [dismissedBubbleKey, setDismissedBubbleKey] = useState<string | null>(null);
+
+  // Forget the dismissed key once the underlying data actually clears —
+  // otherwise identical data arriving later (e.g. repeated Simulate Goal
+  // clicks, which use fixed test data) would look "still dismissed" forever.
+  // Compared and set directly in the render body (React's sanctioned
+  // pattern for "reset state when a value changes") rather than in an
+  // effect body, which React 19 disallows calling setState in directly.
+  const [prevLiveMatch, setPrevLiveMatch] = useState(liveMatch);
+  if (liveMatch !== prevLiveMatch) {
+    setPrevLiveMatch(liveMatch);
+    if (!liveMatch) setDismissedBubbleKey(null);
+  }
 
   useEffect(() => {
     commentaryMutedRef.current = settings.commentaryMuted;
@@ -56,6 +73,9 @@ export default function Pet({ event, onAnimationEnd }: PetProps) {
     ? 'dribble'
     : 'idle';
 
+  const bubbleKey = liveMatch ? `${liveMatch.competitionName}-${liveMatch.scoreLine}` : null;
+  const showBubble = !!liveMatch && !event && bubbleKey !== dismissedBubbleKey;
+
   return (
     <div
       onContextMenu={(e) => {
@@ -71,11 +91,12 @@ export default function Pet({ event, onAnimationEnd }: PetProps) {
         justifyContent: 'flex-end',
       }}
     >
-      {liveMatch && !event && (
+      {showBubble && liveMatch && (
         <LiveMatchBubble
-          key={`${liveMatch.competitionName}-${liveMatch.scoreLine}`}
+          key={bubbleKey}
           competitionName={liveMatch.competitionName}
           scoreLine={liveMatch.scoreLine}
+          onDismiss={() => setDismissedBubbleKey(bubbleKey)}
         />
       )}
 

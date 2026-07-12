@@ -1,25 +1,28 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 
 const BUBBLE_DISPLAY_MS = 45_000;
 
 /**
- * Auto-hiding speech bubble. Parent renders this with `key={competitionName
- * + scoreLine}`, so a new match update forces a fresh mount — that's what
- * resets `visible` back to true, via useState's initializer rather than an
- * imperative reset. The effect only calls setState from the setTimeout
- * callback (async, not the effect body itself), which React 19 requires.
- * The × button lets someone dismiss it early instead of waiting the full
- * 45s — same `visible` state, just set directly on click.
+ * Speech bubble with an auto-hide timer and a manual × — visibility itself
+ * is controlled by the parent (Pet), not this component. Both the timer
+ * expiring and the × click just call onDismiss; the parent is what
+ * actually stops rendering this component, and remembers which match data
+ * was dismissed so an unrelated remount (e.g. a file-event animation
+ * finishing) can't resurrect a bubble that was already closed.
  */
-export function LiveMatchBubble({ competitionName, scoreLine }: { competitionName: string; scoreLine: string }) {
-  const [visible, setVisible] = useState(true);
-
+export function LiveMatchBubble({
+  competitionName,
+  scoreLine,
+  onDismiss,
+}: {
+  competitionName: string;
+  scoreLine: string;
+  onDismiss: () => void;
+}) {
   useEffect(() => {
-    const timeout = setTimeout(() => setVisible(false), BUBBLE_DISPLAY_MS);
+    const timeout = setTimeout(onDismiss, BUBBLE_DISPLAY_MS);
     return () => clearTimeout(timeout);
-  }, []);
-
-  if (!visible) return null;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   return (
     <div
@@ -38,7 +41,7 @@ export function LiveMatchBubble({ competitionName, scoreLine }: { competitionNam
       } as React.CSSProperties}
     >
       <button
-        onClick={() => setVisible(false)}
+        onClick={onDismiss}
         aria-label="Dismiss"
         style={{
           position: 'absolute',
