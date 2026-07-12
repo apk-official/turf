@@ -1,3 +1,5 @@
+// Watches the Desktop folder and translates file changes into pet-event
+// IPC messages — this is what triggers the goal/redcard animations.
 import chokidar from "chokidar";
 import { BrowserWindow } from "electron";
 import path from "path";
