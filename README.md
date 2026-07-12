@@ -1,6 +1,7 @@
 # Turf ⚽
 
-![Turf](./src/assets/Turf.png)
+<img src="./src/assets/Turf.png" alt="Turf" width="180" />
+
 
 A small desktop pet for the football fan who can't watch the match right now.
 
