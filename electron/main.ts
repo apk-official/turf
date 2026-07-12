@@ -74,40 +74,147 @@ function formatMatchText(match: any): string {
   return `⚽ ${home} ${homeScore}-${awayScore} ${away} (${clock})`;
 }
 
+// --- goal commentary: scorer lookup (best-effort) + varied phrase bank --------------------
+
+// Note: football-data.org's free/basic tiers exclude player-level data
+// (lineups, cards, and the goal-scorer breakdown), so `scorerName` will
+// often come back null — every phrase below has a team-only fallback for
+// that case. If you ever upgrade tiers, scorer names should just start
+// working with no code changes needed here.
+
+const GOAL_PHRASES_WITH_SCORER: Array<(scorer: string, team: string, minuteText: string) => string> = [
+  (scorer, team, minuteText) => `GOOOAL! ${scorer} finds the back of the net for ${team}${minuteText}! Absolute scenes!`,
+  (scorer, team, minuteText) => `What a strike! ${scorer} buries it${minuteText}, and ${team} are up!`,
+  (scorer, team, minuteText) => `${scorer}! ${scorer} scores${minuteText}! ${team} fans going wild right now!`,
+  (scorer, team, minuteText) => `Unbelievable! ${scorer} with the finish${minuteText}! ${team} take the lead!`,
+  (scorer, team, minuteText) => `${scorer} rises above everyone${minuteText}! ${team} in dreamland!`,
+  (scorer, team, minuteText) => `Oh, that is SPECIAL! ${scorer} curls it in${minuteText}! ${team} deserve this!`,
+  (scorer, team, minuteText) => `${scorer} makes no mistake${minuteText}! The stadium erupts for ${team}!`,
+  (scorer, team, minuteText) => `Class finish from ${scorer}${minuteText}! ${team} believe again!`,
+  (scorer, team, minuteText) => `${scorer} steps up${minuteText} and DELIVERS! ${team} can't believe it!`,
+  (scorer, team, minuteText) => `Sensational! ${scorer} with an absolute rocket${minuteText}! ${team} are flying!`,
+  (scorer, team, minuteText) => `${scorer} ghosts in at the back post${minuteText}! ${team} take control!`,
+  (scorer, team, minuteText) => `Nobody gave him a chance, but ${scorer} scores anyway${minuteText}! ${team} roar!`,
+  (scorer, team, minuteText) => `${scorer} with ice in his veins${minuteText}! ${team} lead the way!`,
+  (scorer, team, minuteText) => `The keeper had no chance! ${scorer} finishes${minuteText} for ${team}!`,
+];
+
+const GOAL_PHRASES_TEAM_ONLY: Array<(team: string, minuteText: string) => string> = [
+  (team, minuteText) => `GOOOAL! ${team} score${minuteText}! What a moment!`,
+  (team, minuteText) => `${team} find the net${minuteText}! Incredible!`,
+  (team, minuteText) => `And it's in! ${team} score${minuteText}! The crowd erupts!`,
+  (team, minuteText) => `${team} break through${minuteText}! What a goal!`,
+  (team, minuteText) => `Get in! ${team} strike${minuteText}! Bedlam in the stands!`,
+  (team, minuteText) => `${team} have done it${minuteText}! Pure chaos out there!`,
+  (team, minuteText) => `The net ripples${minuteText} — ${team} lead the celebrations!`,
+  (team, minuteText) => `They've scored${minuteText}! ${team} refuse to be denied!`,
+  (team, minuteText) => `Out of nowhere${minuteText}, ${team} punish them! Unbelievable!`,
+  (team, minuteText) => `${team} break the deadlock${minuteText}! Absolute pandemonium!`,
+  (team, minuteText) => `Right through the defense${minuteText} — ${team} make it count!`,
+  (team, minuteText) => `Scenes! ${team} score${minuteText} and the whole place goes up!`,
+  (team, minuteText) => `${team} weren't going to be denied${minuteText}! Magnificent!`,
+  (team, minuteText) => `That's a goal that changes everything${minuteText} for ${team}!`,
+];
+
+function pickRandom<T>(items: T[]): T {
+  return items[Math.floor(Math.random() * items.length)];
+}
+
 function buildGoalAnnouncement(
   scoringTeam: string,
   homeTeam: string,
   awayTeam: string,
   homeScore: number,
   awayScore: number,
-  minute: number | null
+  minute: number | null,
+  scorerName: string | null
 ): string {
-  const clock = minute != null ? ` at ${minute}'` : "";
-  return `GOAL! ${scoringTeam} scores${clock}! Current score: ${homeTeam} ${homeScore}, ${awayTeam} ${awayScore}.`;
+  const minuteText = minute != null ? ` in the ${minute}${ordinalSuffix(minute)} minute` : "";
+  const scoreLine = `Current score: ${homeTeam} ${homeScore}, ${awayTeam} ${awayScore}.`;
+
+  const opener = scorerName
+    ? pickRandom(GOAL_PHRASES_WITH_SCORER)(scorerName, scoringTeam, minuteText)
+    : pickRandom(GOAL_PHRASES_TEAM_ONLY)(scoringTeam, minuteText);
+
+  return `${opener} ${scoreLine}`;
 }
 
-async function fetchFeaturedLiveMatch(): Promise<any | null> {
-  const apiKey = process.env.FOOTBALL_DATA_API_KEY;
-  if (!apiKey) return null; // feature is silently off if no key is configured
-
-  const res = await fetch("https://api.football-data.org/v4/matches?status=LIVE", {
-    headers: { "X-Auth-Token": apiKey },
-  });
-  if (!res.ok) return null; // rate-limited or transient error — just skip this poll, try again next time
-
-  const data = await res.json();
-  const matches = (data?.matches ?? []) as Array<any>;
-  if (matches.length === 0) return null;
-
-  for (const code of COMPETITION_PRIORITY) {
-    const match = matches.find((m) => m.competition?.code === code);
-    if (match) return match;
+function ordinalSuffix(n: number): string {
+  if (n % 100 >= 11 && n % 100 <= 13) return "th";
+  switch (n % 10) {
+    case 1: return "st";
+    case 2: return "nd";
+    case 3: return "rd";
+    default: return "th";
   }
-  return null; // live matches exist, but none in a competition we consider "the main one"
 }
 
+/**
+ * Best-effort scorer lookup via the single-match detail endpoint (the
+ * `goals[]` array with scorer names only appears there, not in the list
+ * endpoint — and even then, only on tiers that include player data).
+ * Returns null on anything short of a clean match, so the announcement
+ * always has a safe team-only fallback.
+ */
+async function fetchScorerName(
+  matchId: number,
+  homeScore: number,
+  awayScore: number
+): Promise<string | null> {
+  const apiKey = process.env.FOOTBALL_DATA_API_KEY;
+  if (!apiKey) return null;
+
+  try {
+    const res = await fetch(`https://api.football-data.org/v4/matches/${matchId}`, {
+      headers: { "X-Auth-Token": apiKey },
+    });
+    if (!res.ok) return null;
+
+    const data = await res.json();
+    const goals = (data?.goals ?? []) as Array<any>;
+    const matchingGoal = goals.find((g) => g.score?.home === homeScore && g.score?.away === awayScore);
+    return matchingGoal?.scorer?.name ?? null;
+  } catch {
+    return null; // never let a missing scorer name block the announcement
+  }
+}
+
+// async function fetchFeaturedLiveMatch(): Promise<any | null> {
+//   const apiKey = process.env.FOOTBALL_DATA_API_KEY;
+//   if (!apiKey) return null; // feature is silently off if no key is configured
+
+//   const res = await fetch("https://api.football-data.org/v4/matches?status=LIVE", {
+//     headers: { "X-Auth-Token": apiKey },
+//   });
+//   if (!res.ok) return null; // rate-limited or transient error — just skip this poll, try again next time
+
+//   const data = await res.json();
+//   const matches = (data?.matches ?? []) as Array<any>;
+//   if (matches.length === 0) return null;
+
+//   for (const code of COMPETITION_PRIORITY) {
+//     const match = matches.find((m) => m.competition?.code === code);
+//     if (match) return match;
+//   }
+//   return null; // live matches exist, but none in a competition we consider "the main one"
+// }
+
+// let mockGoalCount = 0;
+// async function fetchFeaturedLiveMatch(): Promise<any | null> {
+//   mockGoalCount++;
+//   return {
+//     id: 999,
+//     competition: { code: "WC" },
+//     homeTeam: { name: "England", shortName: "England" },
+//     awayTeam: { name: "Norway", shortName: "Norway" },
+//     score: { fullTime: { home: mockGoalCount, away: 1 } },
+//     minute: 90 + mockGoalCount,
+//     status: "IN_PLAY",
+//   };
+// }
 async function announceGoal(
   win: BrowserWindow,
+  matchId: number,
   scoringTeam: string,
   homeTeam: string,
   awayTeam: string,
@@ -115,7 +222,8 @@ async function announceGoal(
   awayScore: number,
   minute: number | null
 ) {
-  const line = buildGoalAnnouncement(scoringTeam, homeTeam, awayTeam, homeScore, awayScore, minute);
+  const scorerName = await fetchScorerName(matchId, homeScore, awayScore);
+  const line = buildGoalAnnouncement(scoringTeam, homeTeam, awayTeam, homeScore, awayScore, minute, scorerName);
   try {
     const audioBuffer = await textToSpeech(line);
     if (!win.isDestroyed()) {
@@ -129,13 +237,20 @@ async function announceGoal(
   }
 }
 
-const COMPACT_SIZE = { width: 140, height: 140 };
-const EXPANDED_SIZE = { width: 320, height: 140 };
+// Window is a fixed size from the start, tall enough to fit the speech
+// bubble above the pet. Since the window is fully transparent, the reserved
+// top space is invisible whenever the bubble isn't showing — no runtime
+// resizing needed, which also avoids macOS briefly flashing its native
+// resize-guide overlay on every setBounds() call.
+const WINDOW_WIDTH = 140;
+const PET_HEIGHT = 140;
+const BUBBLE_RESERVED_HEIGHT = 60;
+const WINDOW_HEIGHT = PET_HEIGHT + BUBBLE_RESERVED_HEIGHT;
 
 function createWindow() {
   const win = new BrowserWindow({
-    width: COMPACT_SIZE.width,
-    height: COMPACT_SIZE.height,
+    width: WINDOW_WIDTH,
+    height: WINDOW_HEIGHT,
     transparent: true,
     backgroundColor: "#00000000",
     frame: false,
@@ -246,21 +361,18 @@ function createWindow() {
     menu.popup({ window: win });
   });
 
-  ipcMain.on("set-expanded", (_event, expanded: boolean) => {
-    if (win.isDestroyed()) return;
-    const size = expanded ? EXPANDED_SIZE : COMPACT_SIZE;
-    win.setSize(size.width, size.height);
-  });
-
   // Live "main match" speech bubble + spoken goal announcements. Polls
   // football-data.org; only pushes a bubble update when the text actually
   // changes, and only speaks when a tracked score increases (a goal).
-  const LIVE_MATCH_POLL_MS = 60_000;
+  const LIVE_MATCH_POLL_MS = 5_000;
   let lastMatchId: number | null = null;
   let lastScore: { home: number; away: number } | null = null;
   let lastBubbleText: string | null = null;
+  let isPolling = false; // guards against overlapping runs if a poll (e.g. the scorer lookup) runs long
 
   const pollLiveMatch = async () => {
+    if (isPolling) return;
+    isPolling = true;
     try {
       const match = await fetchFeaturedLiveMatch();
 
@@ -295,9 +407,9 @@ function createWindow() {
       const awayTeam = teamName(match.awayTeam);
 
       if (lastScore && homeScore > lastScore.home) {
-        await announceGoal(win, homeTeam, homeTeam, awayTeam, homeScore, awayScore, match.minute ?? null);
+        await announceGoal(win, match.id, homeTeam, homeTeam, awayTeam, homeScore, awayScore, match.minute ?? null);
       } else if (lastScore && awayScore > lastScore.away) {
-        await announceGoal(win, awayTeam, homeTeam, awayTeam, homeScore, awayScore, match.minute ?? null);
+        await announceGoal(win, match.id, awayTeam, homeTeam, awayTeam, homeScore, awayScore, match.minute ?? null);
       }
       // Note: if both scores somehow increase within the same 60s poll
       // window (two quick goals), only one announcement fires here — a
@@ -306,6 +418,8 @@ function createWindow() {
       lastScore = { home: homeScore, away: awayScore };
     } catch (err) {
       console.error("Live match poll failed:", err);
+    } finally {
+      isPolling = false;
     }
   };
 

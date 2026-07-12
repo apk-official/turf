@@ -17,7 +17,6 @@ contextBridge.exposeInMainWorld("electronAPI", {
     ipcRenderer.on("mute-update", (_, isMuted) => callback(isMuted));
   },
   showContextMenu: () => ipcRenderer.send("show-context-menu"),
-  setExpanded: (expanded: boolean) => ipcRenderer.send("set-expanded", expanded),
   onMatchUpdate: (callback: (matchText: string | null) => void) => {
     ipcRenderer.on("match-update", (_, matchText) => callback(matchText));
   },

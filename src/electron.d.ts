@@ -11,9 +11,10 @@ declare global {
       toggleMute: () => void;
       onMuteChange: (callback: (isMuted: boolean) => void) => void;
       showContextMenu: () => void;
-      setExpanded: (expanded: boolean) => void;
       onMatchUpdate: (callback: (matchText: string | null) => void) => void;
-      onMatchGoal: (callback: (payload: { audioBase64: string; mimeType: string }) => void) => void;
+      onMatchGoal: (
+        callback: (payload: { audioBase64: string; mimeType: string }) => void,
+      ) => void;
     };
   }
 }

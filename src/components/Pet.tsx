@@ -41,18 +41,18 @@ const SPRITES: Record<string, SpriteConfig> = {
   idle: {
     src: idleSrc,
     frameCount: 8,
-    frameDuration: 220,
+    frameDuration: 260,
     loop: true,
     sequence: [0, 1, 2, 3, 4, 5, 6, 7],
   },
   goal: {
     src: goalSrc,
     frameCount: 15,
-    frameDuration: 300,
+    frameDuration: 90,
     loop: false,
     // hold the last celebration frame a little longer before onDone fires
     sequence: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 14, 14],
-    // chromaKeyBlack: true,
+    chromaKeyBlack: true,
     sound: goalSound,
   },
   redcard: {
@@ -60,7 +60,7 @@ const SPRITES: Record<string, SpriteConfig> = {
     frameCount: 8,
     frameDuration: 220,
     loop: false,
-    sequence: [0, 1, 2, 3,3,3,3, 4, 5, 6, 7],
+    sequence: [0, 1, 2, 3, 4, 5, 6, 7],
     sound: redcardSound,
   },
   dribble: {
@@ -309,6 +309,79 @@ function SpriteRenderer({
   );
 }
 
+const BUBBLE_DISPLAY_MS = 45_000;
+
+/**
+ * Rendered with `key={text}` by the parent so a new match update forces a
+ * fresh mount — that's what resets visibility to true, via useState's
+ * initializer rather than an imperative "reset" call. The effect below only
+ * calls setState from inside the setTimeout callback (genuinely async, not
+ * synchronous in the effect body), which is the one part of this that
+ * legitimately needs an effect at all.
+ */
+function LiveMatchBubble({ text }: { text: string }) {
+  const [visible, setVisible] = useState(true);
+
+  useEffect(() => {
+    const timeout = setTimeout(() => setVisible(false), BUBBLE_DISPLAY_MS);
+    return () => clearTimeout(timeout);
+  }, []);
+
+  if (!visible) return null;
+
+  return (
+    <div
+      style={{
+        position: 'relative',
+        alignSelf: 'center',
+        marginBottom: 8,
+        maxWidth: 128,
+        padding: '6px 10px',
+        borderRadius: 12,
+        border: '2px solid #1a1a1a',
+        background: '#ffffff',
+        color: '#1a1a1a',
+        fontSize: 11,
+        fontWeight: 700,
+        textAlign: 'center',
+        lineHeight: 1.3,
+        WebkitAppRegion: 'no-drag',
+      } as React.CSSProperties}
+    >
+      {text}
+      {/* speech-bubble tail, pointing down at the pet — two stacked
+          triangles (black then white) is the standard CSS trick for a
+          bordered tail that matches the bubble's outline. */}
+      <div
+        style={{
+          position: 'absolute',
+          bottom: -9,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: 0,
+          height: 0,
+          borderLeft: '7px solid transparent',
+          borderRight: '7px solid transparent',
+          borderTop: '9px solid #1a1a1a',
+        }}
+      />
+      <div
+        style={{
+          position: 'absolute',
+          bottom: -6,
+          left: '50%',
+          transform: 'translateX(-50%)',
+          width: 0,
+          height: 0,
+          borderLeft: '5px solid transparent',
+          borderRight: '5px solid transparent',
+          borderTop: '7px solid #ffffff',
+        }}
+      />
+    </div>
+  );
+}
+
 export default function Pet({ event, onAnimationEnd }: PetProps) {
   const facingLeft = usePointerFacing();
   const isTyping = useTypingState();
@@ -341,11 +414,9 @@ export default function Pet({ event, onAnimationEnd }: PetProps) {
     });
   }, []);
 
-  // Window widens to fit the live-match bubble; collapses whenever a
-  // file-system-event animation takes over.
-  useEffect(() => {
-    window.electronAPI.setExpanded(!!liveMatch && !event);
-  }, [liveMatch, event]);
+  // Bubble auto-visibility (show for BUBBLE_DISPLAY_MS, then hide) now
+  // lives entirely inside <LiveMatchBubble>, keyed by the match text so a
+  // fresh mount naturally resets it — see that component for why.
 
   // File-system-event animations always take priority, then a goal
   // announcement currently playing, then typing/idle.
@@ -368,64 +439,52 @@ export default function Pet({ event, onAnimationEnd }: PetProps) {
       style={{
         position: 'relative',
         width: '100%',
-        height: DISPLAY_SIZE,
+        height: '100%',
         display: 'flex',
-        alignItems: 'center',
+        flexDirection: 'column',
+        justifyContent: 'flex-end',
       }}
     >
-      <SpriteRenderer
-        key={state}
-        state={state}
-        facingLeft={facingLeft}
-        muted={muted}
-        onDone={() => {
-          if (event) onAnimationEnd?.();
-        }}
-      />
+      {liveMatch && !event && <LiveMatchBubble key={liveMatch} text={liveMatch} />}
 
-      {hovered && (
-        <button
-          onClick={(e) => {
-            e.stopPropagation();
-            window.electronAPI.closeApp();
+      <div style={{ position: 'relative', display: 'flex', alignItems: 'center', height: DISPLAY_SIZE }}>
+        <SpriteRenderer
+          key={state}
+          state={state}
+          facingLeft={facingLeft}
+          muted={muted}
+          onDone={() => {
+            if (event) onAnimationEnd?.();
           }}
-          aria-label="Close Turf"
-          style={{
-            position: 'absolute',
-            top: 2,
-            right: 2,
-            width: 18,
-            height: 18,
-            lineHeight: '16px',
-            borderRadius: '50%',
-            border: 'none',
-            background: 'rgba(0,0,0,0.6)',
-            color: '#fff',
-            fontSize: 12,
-            cursor: 'pointer',
-            WebkitAppRegion: 'no-drag',
-          } as React.CSSProperties}
-        >
-          ×
-        </button>
-      )}
+        />
 
-      {liveMatch && !event && (
-        <div
-          style={{
-            marginLeft: 8,
-            fontSize: 12,
-            padding: '6px 10px',
-            borderRadius: 10,
-            background: 'rgba(0,0,0,0.75)',
-            color: '#fff',
-            maxWidth: 180,
-            WebkitAppRegion: 'no-drag',
-          } as React.CSSProperties}
-        >
-          {liveMatch}
-        </div>
-      )}
+        {hovered && (
+          <button
+            onClick={(e) => {
+              e.stopPropagation();
+              window.electronAPI.closeApp();
+            }}
+            aria-label="Close Turf"
+            style={{
+              position: 'absolute',
+              top: 2,
+              right: 2,
+              width: 18,
+              height: 18,
+              lineHeight: '16px',
+              borderRadius: '50%',
+              border: 'none',
+              background: 'rgba(0,0,0,0.6)',
+              color: '#fff',
+              fontSize: 12,
+              cursor: 'pointer',
+              WebkitAppRegion: 'no-drag',
+            } as React.CSSProperties}
+          >
+            ×
+          </button>
+        )}
+      </div>
     </div>
   );
 }
