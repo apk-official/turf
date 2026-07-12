@@ -1,5 +1,7 @@
 # Turf ⚽
 
+![Turf](./assets/turf.png)
+
 A small desktop pet for the football fan who can't watch the match right now.
 
 *This is a submission for [Weekend Challenge: Passion Edition](https://dev.to/challenges/weekend-2026-07-09)*
